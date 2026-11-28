@@ -50,13 +50,13 @@ int BlockingLookup(const char*) {
     return -1;
 }
 
-void ResetLookupGate() {
+void ResetLookupGate(bool rearm = true) {
     std::unique_lock lock(gateMutex);
     hookRelease = true;
     gateCv.notify_all();
     gateCv.wait(lock, [] { return activeHooks.load(std::memory_order_acquire) == 0; });
     hookEntered = false;
-    hookRelease = false;
+    hookRelease = !rearm;
 }
 
 } // namespace
@@ -103,12 +103,12 @@ int main() {
     const int wakeResult = sceHttp2SendRequest(wakeRequest, nullptr, 0);
     const auto wakeElapsed = Clock::now() - wakeStart;
     releaser.join();
-    ResetLookupGate();
+    Http2SetLookupHook_nid_no_patch(nullptr);
+    ResetLookupGate(false);
     Require(wakeResult == DnsLookupError, "expected DNS failure error when lookup completes");
     Require(wakeElapsed < std::chrono::seconds(1), "DNS completion wakeup stalled");
     Require(sceHttp2DeleteRequest(wakeRequest) == 0, "delete wakeRequest failed");
 
-    Http2SetLookupHook_nid_no_patch(nullptr);
     Require(sceHttp2DeleteTemplate(tmpl) == 0, "sceHttp2DeleteTemplate failed");
     Require(sceHttp2Term(context) == 0, "sceHttp2Term failed");
     return 0;
